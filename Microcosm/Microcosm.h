@@ -1,9 +1,9 @@
 /*
- *  Microcosm.h
- *  Microcosm
+ * Microcosm.h
+ * Microcosm
  *
- *  Created by Nick Zitzmann on 6/26/10.
- *  Copyright 2010 __MyCompanyName__. All rights reserved.
+ * Created by Nick Zitzmann on 6/26/10.
+ * Copyright 2010 __MyCompanyName__. All rights reserved.
  *
  */
 
@@ -118,6 +118,7 @@ typedef struct MicrocosmSaverSettings
 	// That way the main thread does not restart the draw() function and change
 	// the surface parameters until the worker threads are done using those parameters.
 	bool gUseThreads;// = true;
+	bool gQuit; // Added for cooperative thread shutdown
 #ifdef WIN32
 	HANDLE gT0Start;  // for signaling thread 0 to start
 	HANDLE gT0End;  // for thread 0 to signal main thread that it is done
