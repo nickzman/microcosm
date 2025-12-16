@@ -297,12 +297,19 @@ void* threadFunction0(void* arg){
 	pthread_mutex_unlock(&inSettings->gT0EndMutex);
 	pthread_cond_signal(&inSettings->gT0End);
 
-	while(1){
+	while(!inSettings->gQuit){
 		// Block until signal is received.  Mutex is unlocked while waiting.
 		pthread_cond_wait(&inSettings->gT0Start, &inSettings->gT0StartMutex);
+		
+		if (inSettings->gQuit) {
+			pthread_mutex_unlock(&inSettings->gT0StartMutex);
+			break;
+		}
+		
 		// Compute surface
 		inSettings->computeTimer.tick();
-		inSettings->volume0->makeSurface(inSettings->crawlpoints);
+		if (inSettings->volume0)
+			inSettings->volume0->makeSurface(inSettings->crawlpoints);
 		inSettings->computeTime += inSettings->computeTimer.tick();
 		// Wait until main loop is signalable, then tell it that this computation is complete.
 		pthread_mutex_lock(&inSettings->gT0EndMutex);
@@ -342,13 +349,19 @@ void* threadFunction1(void* arg){
 	pthread_mutex_unlock(&inSettings->gT1EndMutex);
 	pthread_cond_signal(&inSettings->gT1End);
 
-	while(1){
+	while(!inSettings->gQuit){
 		// Block until signal is received.  Mutex is unlocked while waiting.
 		pthread_cond_wait(&inSettings->gT1Start, &inSettings->gT1StartMutex);
+		
+		if (inSettings->gQuit) {
+			pthread_mutex_unlock(&inSettings->gT1StartMutex);
+			break;
+		}
+
 		// Compute surfaces
 		inSettings->computeTimer.tick();
-		inSettings->volume1->makeSurface(inSettings->crawlpoints);
-		inSettings->volume2->makeSurface(inSettings->crawlpoints);
+		if (inSettings->volume1) inSettings->volume1->makeSurface(inSettings->crawlpoints);
+		if (inSettings->volume2) inSettings->volume2->makeSurface(inSettings->crawlpoints);
 		inSettings->computeTime += inSettings->computeTimer.tick();
 		// Wait until main loop is signalable, then tell it that this computation is complete.
 		pthread_mutex_lock(&inSettings->gT1EndMutex);
@@ -951,6 +964,7 @@ void initSaver(MicrocosmSaverSettings *inSettings){
 	inSettings->gNumShapes = 0;
 	inSettings->gTennisAvailable = false;
 	inSettings->gUseThreads = true;
+	inSettings->gQuit = false; // Initialize quit flag
 	/*inSettings->gT0Start = PTHREAD_COND_INITIALIZER;  // for signaling thread 0 to start
 	inSettings->gT0End = PTHREAD_COND_INITIALIZER;  // for thread 0 to signal main thread that it is done
 	inSettings->gT1Start = PTHREAD_COND_INITIALIZER;
@@ -1216,10 +1230,26 @@ void cleanUp(MicrocosmSaverSettings *inSettings)
 {
 	if (inSettings->gUseThreads)
 	{
+		// Signal worker threads to quit
+		inSettings->gQuit = true;
+
+		// Wake up thread 0 if it's waiting
+		pthread_mutex_lock(&inSettings->gT0StartMutex);
+		pthread_cond_signal(&inSettings->gT0Start);
+		pthread_mutex_unlock(&inSettings->gT0StartMutex);
+
+		// Wake up thread 1 if it's waiting
+		pthread_mutex_lock(&inSettings->gT1StartMutex);
+		pthread_cond_signal(&inSettings->gT1Start);
+		pthread_mutex_unlock(&inSettings->gT1StartMutex);
+
+		// Wait for threads to finish safely
 		if (inSettings->gThread0)
-			pthread_cancel(inSettings->gThread0);
+			pthread_join(inSettings->gThread0, NULL);
 		if (inSettings->gThread1)
-			pthread_cancel(inSettings->gThread1);
+			pthread_join(inSettings->gThread1, NULL);
+
+		// Cleanup synchronization objects
 		pthread_cond_destroy(&inSettings->gT0Start);
 		pthread_cond_destroy(&inSettings->gT0End);
 		pthread_cond_destroy(&inSettings->gT1Start);
